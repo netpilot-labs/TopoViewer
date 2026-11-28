@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/creack/pty"
@@ -55,6 +56,25 @@ func createUser(username string) error {
 	return cmd.Run()
 }
 
+// ensureUser and ttyCommand are variables so a test can run the handler without sudo or useradd.
+var ensureUser = func(username string, clog Logger) error {
+	if userExists(username) {
+		clog.Infof("User '%s' already exists.", username)
+		return nil
+	}
+	clog.Infof("User '%s' does not exist, creating...", username)
+	if err := createUser(username); err != nil {
+		return err
+	}
+	clog.Infof("User '%s' created successfully.", username)
+	return nil
+}
+
+// ttyCommand runs the terminal command as the non-root lab user.
+var ttyCommand = func(username, command string) *exec.Cmd {
+	return exec.Command("sudo", "-u", username, command)
+}
+
 func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func(http.ResponseWriter, *http.Request) {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -93,33 +113,22 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 
 		// Define the non-root user for running the terminal
 		nonRootUser := clabHostUsername
-
-		// Check if the non-root user exists, and create it if it doesn't
-		if !userExists(nonRootUser) {
-			clog.Infof("User '%s' does not exist, creating...", nonRootUser)
-			err := createUser(nonRootUser)
-			if err != nil {
-				clog.Errorf("Failed to create user '%s': %s", nonRootUser, err)
-				connection.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("Failed to create user '%s'", nonRootUser)))
-				return
-			}
-			clog.Infof("User '%s' created successfully.", nonRootUser)
-		} else {
-			clog.Infof("User '%s' already exists.", nonRootUser)
+		if err := ensureUser(nonRootUser, clog); err != nil {
+			clog.Errorf("Failed to create user '%s': %s", nonRootUser, err)
+			connection.WriteMessage(websocket.TextMessage, []byte(fmt.Sprintf("Failed to create user '%s'", nonRootUser)))
+			connection.Close()
+			return
 		}
 
-		// Run the PTY under the non-root user using sudo -u <non-root-user>
-		terminal := "sudo"
-		args := []string{"-u", nonRootUser, opts.Command} // Use sudo to run the command as the non-root user
-
-		clog.Debugf("starting new tty using command '%s' with arguments ['%s']...", terminal, strings.Join(args, "', '"))
-		cmd := exec.Command(terminal, args...)
+		cmd := ttyCommand(nonRootUser, opts.Command)
+		clog.Debugf("starting new tty using command '%s' with arguments ['%s']...", cmd.Path, strings.Join(cmd.Args[1:], "', '"))
 		cmd.Env = os.Environ()
 		tty, err := pty.Start(cmd)
 		if err != nil {
 			message := fmt.Sprintf("failed to start tty: %s", err)
 			clog.Warn(message)
 			connection.WriteMessage(websocket.TextMessage, []byte(message))
+			connection.Close()
 			return
 		}
 
@@ -139,42 +148,57 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 			}
 		}()
 
-		var connectionClosed bool
-		var waiter sync.WaitGroup
-		waiter.Add(1)
+		// done closes once, whichever side ends first: the tty, the browser, or a missed pong.
+		// (A WaitGroup here was decremented by two goroutines on one exit and panicked the
+		// whole viewer: "sync: negative WaitGroup counter", containerlab-mcp#525.)
+		done := make(chan struct{})
+		var stopOnce sync.Once
+		stop := func() { stopOnce.Do(func() { close(done) }) }
 
-		// Keep-alive loop to ensure the connection does not hang up
-		lastPongTime := time.Now()
+		// Keep-alive loop to ensure the connection does not hang up. The ping goes through
+		// WriteControl, the one write gorilla/websocket allows beside another writer: a ping
+		// sent with WriteMessage raced the tty goroutine's WriteMessage and panicked with
+		// "concurrent write to websocket connection", killing the viewer and every open
+		// terminal with no close frame (containerlab-mcp#525).
+		var lastPong atomic.Int64
+		lastPong.Store(time.Now().UnixNano())
 		connection.SetPongHandler(func(msg string) error {
-			lastPongTime = time.Now()
+			lastPong.Store(time.Now().UnixNano())
 			return nil
 		})
 		go func() {
+			ticker := time.NewTicker(keepalivePingTimeout / 2)
+			defer ticker.Stop()
 			for {
-				if err := connection.WriteMessage(websocket.PingMessage, []byte("keepalive")); err != nil {
+				if err := connection.WriteControl(websocket.PingMessage, []byte("keepalive"), time.Now().Add(keepalivePingTimeout/2)); err != nil {
 					clog.Warn("failed to write ping message")
+					stop()
 					return
 				}
-				time.Sleep(keepalivePingTimeout / 2)
-				if time.Since(lastPongTime) > keepalivePingTimeout {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+				}
+				if time.Since(time.Unix(0, lastPong.Load())) > keepalivePingTimeout {
 					clog.Warn("failed to get response from ping, triggering disconnect now...")
-					waiter.Done()
+					stop()
 					return
 				}
 				clog.Debug("received response from ping successfully")
 			}
 		}()
 
-		// tty >> xterm.js
+		// tty >> xterm.js (the only goroutine that sends data messages)
 		go func() {
+			defer stop()
 			errorCounter := 0
 			for {
 				// consider the connection closed/errored out so that the socket handler
 				// can be terminated - this frees up memory so the service doesn't get
 				// overloaded
 				if errorCounter > connectionErrorLimit {
-					waiter.Done()
-					break
+					return
 				}
 				buffer := make([]byte, maxBufferSizeBytes)
 				readLength, err := tty.Read(buffer)
@@ -183,7 +207,6 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 					if err := connection.WriteMessage(websocket.TextMessage, []byte("bye!")); err != nil {
 						clog.Warnf("failed to send termination message from tty to xterm.js: %s", err)
 					}
-					waiter.Done()
 					return
 				}
 				if err := connection.WriteMessage(websocket.BinaryMessage, buffer[:readLength]); err != nil {
@@ -196,13 +219,16 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 			}
 		}()
 
-		// tty << xterm.js
+		// tty << xterm.js; a closed browser side ends the session and frees its tty
 		go func() {
+			defer stop()
 			for {
 				// data processing
 				messageType, data, err := connection.ReadMessage()
 				if err != nil {
-					if !connectionClosed {
+					select {
+					case <-done:
+					default:
 						clog.Warnf("failed to get next reader: %s", err)
 					}
 					return
@@ -215,30 +241,22 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 				}
 				clog.Infof("received %s (type: %v) message of size %v byte(s) from xterm.js with key sequence: %v", dataType, messageType, dataLength, dataBuffer)
 
-				// process
-				if dataLength == -1 { // invalid
-					clog.Warn("failed to get the correct number of bytes read, ignoring message")
-					continue
-				}
-
 				// handle resizing
-				if messageType == websocket.BinaryMessage {
-					if dataBuffer[0] == 1 {
-						ttySize := &TTYSize{}
-						resizeMessage := bytes.Trim(dataBuffer[1:], " \n\r\t\x00\x01")
-						if err := json.Unmarshal(resizeMessage, ttySize); err != nil {
-							clog.Warnf("failed to unmarshal received resize message '%s': %s", string(resizeMessage), err)
-							continue
-						}
-						clog.Infof("resizing tty to use %v rows and %v columns...", ttySize.Rows, ttySize.Cols)
-						if err := pty.Setsize(tty, &pty.Winsize{
-							Rows: ttySize.Rows,
-							Cols: ttySize.Cols,
-						}); err != nil {
-							clog.Warnf("failed to resize tty, error: %s", err)
-						}
+				if messageType == websocket.BinaryMessage && len(dataBuffer) > 0 && dataBuffer[0] == 1 {
+					ttySize := &TTYSize{}
+					resizeMessage := bytes.Trim(dataBuffer[1:], " \n\r\t\x00\x01")
+					if err := json.Unmarshal(resizeMessage, ttySize); err != nil {
+						clog.Warnf("failed to unmarshal received resize message '%s': %s", string(resizeMessage), err)
 						continue
 					}
+					clog.Infof("resizing tty to use %v rows and %v columns...", ttySize.Rows, ttySize.Cols)
+					if err := pty.Setsize(tty, &pty.Winsize{
+						Rows: ttySize.Rows,
+						Cols: ttySize.Cols,
+					}); err != nil {
+						clog.Warnf("failed to resize tty, error: %s", err)
+					}
+					continue
 				}
 
 				// write to tty
@@ -251,8 +269,7 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 			}
 		}()
 
-		waiter.Wait()
+		<-done
 		log.Info("closing connection...")
-		connectionClosed = true
 	}
 }

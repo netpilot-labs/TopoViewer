@@ -1,0 +1,106 @@
+package xtermjs
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+type quietLogger struct{ logger }
+
+func (quietLogger) Trace(...interface{})          {}
+func (quietLogger) Tracef(string, ...interface{}) {}
+func (quietLogger) Debug(...interface{})          {}
+func (quietLogger) Debugf(string, ...interface{}) {}
+func (quietLogger) Info(...interface{})           {}
+func (quietLogger) Infof(string, ...interface{})  {}
+
+// serve runs the real handler on a test server with a fast keepalive and a tty running script.
+func serve(t *testing.T, script string) (string, chan struct{}) {
+	t.Helper()
+	oldUser, oldCmd := ensureUser, ttyCommand
+	ensureUser = func(string, Logger) error { return nil }
+	ttyCommand = func(_, _ string) *exec.Cmd { return exec.Command("/bin/sh", "-c", script) }
+	t.Cleanup(func() { ensureUser, ttyCommand = oldUser, oldCmd })
+
+	returned := make(chan struct{}, 1)
+	h := GetHandler(HandlerOpts{
+		AllowedHostnames:     []string{"127.0.0.1"},
+		ConnectionErrorLimit: 10,
+		// 1.1 s: a ping every 0.55 s, while the tty floods the socket with data writes.
+		KeepalivePingTimeout: 1100 * time.Millisecond,
+		MaxBufferSizeBytes:   512,
+		CreateLogger:         func(string, *http.Request) Logger { return quietLogger{} },
+	}, "TEST", "clab")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h(w, r)
+		returned <- struct{}{}
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), returned
+}
+
+// A keepalive ping sent while the tty streams output must not be a second concurrent writer: gorilla panics on
+// one ("concurrent write to websocket connection"), which killed the whole viewer and dropped every open terminal
+// with no close frame (containerlab-mcp#525).
+func TestKeepalivePingDuringOutputKeepsTheSession(t *testing.T) {
+	url, _ := serve(t, "yes 'interface GigabitEthernet0/0 is up, line protocol is up'")
+	ws, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer ws.Close()
+	end := time.Now().Add(4 * time.Second) // about 7 pings over a saturated stream
+	frames := 0
+	for time.Now().Before(end) {
+		ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, _, err := ws.ReadMessage(); err != nil { // the client's ping handler answers each ping with a pong
+			t.Fatalf("session dropped after %d frames: %v", frames, err)
+		}
+		frames++
+	}
+}
+
+// A browser that goes away ends the session and frees its tty, instead of the handler waiting forever.
+func TestClosedClientEndsTheSession(t *testing.T) {
+	url, returned := serve(t, "sleep 60")
+	ws, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	ws.Close()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler still holds the tty 5 s after the client closed")
+	}
+}
+
+// A session that ends by a missed pong stops exactly once (the old WaitGroup counted it twice and panicked).
+func TestMissedPongEndsTheSessionOnce(t *testing.T) {
+	url, returned := serve(t, "sleep 60")
+	ws, _, err := websocket.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer ws.Close()
+	ws.SetPingHandler(func(string) error { return nil }) // never pong
+	go func() {
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-returned:
+	case <-time.After(6 * time.Second):
+		t.Fatal("a client that never pongs kept the session open")
+	}
+	time.Sleep(500 * time.Millisecond) // a second stop() would panic here
+}
