@@ -3,8 +3,24 @@ name: Agent instructions
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'CLAUDE.md'
+      - 'AGENTS.md'
+      - 'AGENTS.override.md'
+      - '**/CLAUDE.md'
+      - '**/AGENTS.md'
+      - '**/AGENTS.override.md'
+      - '.github/workflows/agent-instructions.yml'
   push:
     branches: [development]
+    paths:
+      - 'CLAUDE.md'
+      - 'AGENTS.md'
+      - 'AGENTS.override.md'
+      - '**/CLAUDE.md'
+      - '**/AGENTS.md'
+      - '**/AGENTS.override.md'
+      - '.github/workflows/agent-instructions.yml'
 permissions:
   contents: read
 concurrency:
@@ -16,10 +32,10 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: '3.15'
       - name: Fetch and verify shared checker
         env:
           CHECKER_URL: https://gist.githubusercontent.com/lz-networks/f430d42eef01bd9bcdbac8e80518d3a5/raw/48e6b55460daeaf783fa3120dd7f388ccb9354d5/agent-instructions-check.py
