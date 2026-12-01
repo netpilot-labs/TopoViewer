@@ -21,9 +21,9 @@ per `golden-image`. Never swap back to upstream asadarafat/topoViewer: it lacks 
   `dev.html.tmpl` → `dev.js` → `cloudshell/index.html` → `terminal.js` to one new `YYYYMMDD[a-z]` value:
   ```bash
   VERSION=<YYYYMMDD><letter>   # newer than the current: grep -o 'dev.js?ver=[0-9a-z]*' html-template/clab/dev.html.tmpl
-  sed -i '' "s/terminal.js?v=[0-9a-z]*/terminal.js?v=${VERSION}/g" html-static/js/cloudshell/index.html
-  sed -i '' "s/index.html?v=[0-9a-z]*/index.html?v=${VERSION}/g" html-static/js/dev.js
-  sed -i '' "s/dev.js?ver=[0-9a-z]*/dev.js?ver=${VERSION}/g" html-template/clab/*.tmpl
+  perl -pi -e "s/terminal.js\?v=[0-9a-z]*/terminal.js?v=${VERSION}/g" html-static/js/cloudshell/index.html   # perl: same on macOS and Linux
+  perl -pi -e "s/index.html\?v=[0-9a-z]*/index.html?v=${VERSION}/g" html-static/js/dev.js
+  perl -pi -e "s/dev.js\?ver=[0-9a-z]*/dev.js?ver=${VERSION}/g" html-template/clab/*.tmpl
   ```
 - A WebSocket that fails through a proxy or tunnel needs the hostname in `--allowed-hostnames` (check in `go_xtermjs/utils.go`).
 - Terminal auto-login is one `nodeKind` branch per device kind in `html-static/js/cloudshell/terminal.js`; a new kind
