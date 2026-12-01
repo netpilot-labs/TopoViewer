@@ -6,8 +6,8 @@ This repository owns `CLAUDE.md`; `AGENTS.md` links to it. Shared skills and scr
 (`lz-networks/netpilot-skills`): edit them there through a worktree, never copy them here.
 
 NetPilot's fork of TopoViewer (Go backend in `go_*/`, Cytoscape.js frontend in `html-static/` and `html-template/clab/`):
-the lab graph, SSH terminals and packet capture on the user's VM. PRs target `development`; CI is
-`go build ./... && go vet ./... && go test ./...`.
+the lab graph, SSH terminals and packet capture on the user's VM. PRs target `development`; run the checks in
+`.github/workflows/ci.yml` (gofmt, `go build/vet/test ./...`, `node --check` on the JS) before pushing.
 
 ## How a change ships
 
