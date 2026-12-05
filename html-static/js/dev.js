@@ -134,30 +134,37 @@ function tieredLayoutPositions(cy) {
 }
 
 /**
- * A link between two devices of one line, with other devices between them,
- * would run straight behind those devices: bow it over the line, higher the
- * further it spans, so no link reads as a link to a device it only passes.
+ * A straight link that would run behind a device it does not end on (a link
+ * along a row, or one that skips a row) is bowed around it, further the more
+ * devices it passes, so it never reads as a link to that device.
  */
 function tieredCurveLongLinks(cy, positions) {
-    const lineOf = {};
-    Object.keys(positions).forEach((id) => {
-        if (/-status(?:Green|Red)$/.test(id)) return;
-        const key = positions[id].y;
-        (lineOf[key] = lineOf[key] || []).push(positions[id].x);
-    });
+    const devices = Object.keys(positions).filter((id) => !/-status(?:Green|Red)$/.test(id));
+    const CLEAR = 10; // closer than this to a device centre is behind its icon
     cy.edges().forEach((edge) => {
-        const a = positions[edge.data("source")];
-        const b = positions[edge.data("target")];
-        if (!a || !b || a.y !== b.y) return;
-        const left = Math.min(a.x, b.x);
-        const right = Math.max(a.x, b.x);
-        const between = lineOf[a.y].filter((x) => x > left && x < right).length;
-        if (between === 0) return;
-        // A positive distance bows to the right of source → target.
-        const up = (a.x < b.x ? -1 : 1) * (14 + 7 * between);
+        const from = edge.data("source");
+        const to = edge.data("target");
+        const a = positions[from];
+        const b = positions[to];
+        if (!a || !b) return;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const length = Math.hypot(dx, dy);
+        if (length === 0) return;
+        const passed = devices.filter((id) => {
+            if (id === from || id === to) return false;
+            const p = positions[id];
+            const along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (length * length);
+            if (along <= 0 || along >= 1) return false;
+            return Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / length < CLEAR;
+        }).length;
+        if (passed === 0) return;
+        // A positive distance bows to the right of source → target: a link
+        // along a row always bows over it.
+        const side = dy === 0 && dx > 0 ? -1 : 1;
         edge.style({
             "curve-style": "unbundled-bezier",
-            "control-point-distances": up,
+            "control-point-distances": side * (14 + 7 * passed),
             "control-point-weights": 0.5,
         });
     });
