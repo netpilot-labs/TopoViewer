@@ -152,14 +152,14 @@
     "style": {
       "width": "12",
       "height": "12",
-      "background-image": "images/clab-dcgw-light-blue.png",
+      "background-image": "images/clab-dcgw-red.svg",
       "background-fit": "cover"
     }
   },
   {
     "selector": "node[topoViewerRole=\"leaf\"]",
     "style": {
-      "background-image": "images/clab-leaf-light-blue.png",
+      "background-image": "images/clab-leaf-green.svg",
       "background-fit": "cover"
     }
   },
@@ -191,7 +191,7 @@
     "style": {
       "width": "12",
       "height": "12",
-      "background-image": "images/clab-spine-light-blue.png",
+      "background-image": "images/clab-spine-green.svg",
       "background-fit": "cover"
     }
   },
@@ -273,7 +273,7 @@
     "style": {
       "width": "12",
       "height": "12",
-      "background-image": "images/clab-dcgw-dark-blue.png",
+      "background-image": "images/clab-dcgw-red.svg",
       "background-fit": "cover",
       "border-width": "0.5px",
       "border-color": "#32CD32"
@@ -282,7 +282,7 @@
   {
     "selector": "node[topoViewerRole=\"leaf\"][editor=\"true\"]",
     "style": {
-      "background-image": "images/clab-leaf-light-blue.png",
+      "background-image": "images/clab-leaf-green.svg",
       "background-fit": "cover",
       "border-width": "0.5px",
       "border-color": "#32CD32"
@@ -313,7 +313,7 @@
     "style": {
       "width": "12",
       "height": "12",
-      "background-image": "images/clab-spine-light-blue.png",
+      "background-image": "images/clab-spine-green.svg",
       "background-fit": "cover",
       "border-width": "0.5px",
       "border-color": "#32CD32"
