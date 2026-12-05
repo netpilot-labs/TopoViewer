@@ -11,7 +11,7 @@ var globalSelectedEdge
 var linkEndpointVisibility = true;
 var nodeContainerStatusVisibility = false;
 
-var globalShellUrl = "/js/cloudshell/index.html?v=20261203a"
+var globalShellUrl = "/js/cloudshell/index.html?v=20261205a"
 
 // Console pages opened as popups (window.open on globalShellUrl below) post
 // console-activity messages to this page — their opener. Relay them to our
@@ -28,6 +28,131 @@ window.addEventListener("message", function(event) {
 var labName
 
 var multiLayerViewPortState = false;
+
+// The default group every unlabeled node lands in (adaptorClab.go).
+const TIERED_DEFAULT_PARENT = "topoviewer:1";
+const TIERED_COL_GAP = 46;
+const TIERED_ROW_GAP = 52;
+const TIERED_ROW_MAX = 14;
+const TIERED_MAX_ZOOM = 3.2;
+
+/**
+ * Positions for the first draw: one row per tier (extraData.layoutTier, set
+ * from the node's kind and name), each row ordered to sit under its
+ * neighbours in the rows next to it. A lab whose nodes all share one tier
+ * and are linked is drawn as a ring. Returns null when the lab file groups
+ * its own nodes (topoViewer-group labels): that lab keeps the force layout.
+ */
+function tieredLayoutPositions(cy) {
+    // A device's two status markers follow it; they are not devices.
+    const markerOwner = (n) => {
+        const match = /^(.*)-status(?:Green|Red)$/.exec(n.id());
+        return match && cy.getElementById(match[1]).nonempty() ? match[1] : null;
+    };
+    const leaves = cy.nodes().filter((n) => !n.isParent() && n.data("name") !== "topoviewer");
+    const nodes = leaves.filter((n) => markerOwner(n) === null);
+    if (nodes.length === 0) return null;
+    if (nodes.some((n) => (n.data("parent") || TIERED_DEFAULT_PARENT) !== TIERED_DEFAULT_PARENT)) return null;
+
+    const ids = nodes.map((n) => n.id());
+    const known = new Set(ids);
+    const tierOf = {};
+    nodes.forEach((n) => {
+        const tier = Number(n.data("extraData")?.layoutTier);
+        tierOf[n.id()] = Number.isFinite(tier) ? tier : 2;
+    });
+    const neighbours = {};
+    ids.forEach((id) => { neighbours[id] = new Set(); });
+    cy.edges().forEach((e) => {
+        const a = e.data("source");
+        const b = e.data("target");
+        if (a !== b && known.has(a) && known.has(b)) {
+            neighbours[a].add(b);
+            neighbours[b].add(a);
+        }
+    });
+
+    const withMarkers = (positions) => {
+        leaves.forEach((n) => {
+            const owner = markerOwner(n);
+            if (owner !== null) positions[n.id()] = { ...positions[owner] };
+        });
+        return positions;
+    };
+
+    const tiers = [...new Set(ids.map((id) => tierOf[id]))].sort((a, b) => a - b);
+    const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+    let rows = tiers.map((tier) => ids.filter((id) => tierOf[id] === tier).sort(byName));
+    const linked = ids.some((id) => neighbours[id].size > 0);
+
+    // One row of linked nodes reads better as a ring.
+    if (rows.length === 1 && linked && ids.length > 2) {
+        const radius = Math.max(40, (ids.length * TIERED_COL_GAP) / (2 * Math.PI));
+        const positions = {};
+        tieredRingOrder([...ids].sort(byName), neighbours).forEach((id, i, all) => {
+            const angle = (2 * Math.PI * i) / all.length - Math.PI / 2;
+            positions[id] = { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+        });
+        return withMarkers(positions);
+    }
+
+    // Order each row by the mean place of its neighbours in the row before,
+    // down then up, a few times.
+    const place = {};
+    const index = () => rows.forEach((row) => row.forEach((id, i) => { place[id] = i / Math.max(1, row.length - 1); }));
+    const sortBy = (row, other) => {
+        const inOther = new Set(other);
+        const key = {};
+        row.forEach((id) => {
+            const near = [...neighbours[id]].filter((n) => inOther.has(n));
+            key[id] = near.length ? near.reduce((sum, n) => sum + place[n], 0) / near.length : place[id];
+        });
+        return [...row].sort((a, b) => key[a] - key[b]);
+    };
+    index();
+    for (let pass = 0; pass < 4; pass++) {
+        for (let i = 1; i < rows.length; i++) { rows[i] = sortBy(rows[i], rows[i - 1]); index(); }
+        for (let i = rows.length - 2; i >= 0; i--) { rows[i] = sortBy(rows[i], rows[i + 1]); index(); }
+    }
+
+    // A long row wraps into staggered lines so the picture stays readable.
+    const positions = {};
+    let y = 0;
+    rows.forEach((row) => {
+        const lines = Math.ceil(row.length / TIERED_ROW_MAX);
+        const perLine = Math.ceil(row.length / lines);
+        for (let line = 0; line < lines; line++) {
+            const members = row.slice(line * perLine, (line + 1) * perLine);
+            const shift = lines > 1 && line % 2 === 1 ? TIERED_COL_GAP / 2 : 0;
+            // A link between two members that are not side by side would run
+            // behind the ones between them: step every other member down.
+            const zigzag = members.some((id, i) => members.some((other, j) => j > i + 1 && neighbours[id].has(other)));
+            members.forEach((id, i) => {
+                positions[id] = {
+                    x: (i - (members.length - 1) / 2) * TIERED_COL_GAP + shift,
+                    y: y + (zigzag && i % 2 === 1 ? TIERED_ROW_GAP * 0.4 : 0),
+                };
+            });
+            y += (line < lines - 1 ? TIERED_ROW_GAP * 0.7 : TIERED_ROW_GAP) + (zigzag ? TIERED_ROW_GAP * 0.4 : 0);
+        }
+    });
+    return withMarkers(positions);
+}
+
+/** Walk the links so ring neighbours are linked nodes where they can be. */
+function tieredRingOrder(ids, neighbours) {
+    const order = [];
+    const seen = new Set();
+    ids.forEach((start) => {
+        let current = start;
+        while (current !== undefined && !seen.has(current)) {
+            seen.add(current);
+            order.push(current);
+            current = [...neighbours[current]].find((n) => !seen.has(n));
+        }
+    });
+    return order;
+}
 
 // cytoscape-leaflet variables
 var isGeoMapInitialized = false;
@@ -694,16 +819,30 @@ document.addEventListener("DOMContentLoaded", async function () {
 
             // Add the elements to the Cytoscape instance
             cy.add(updatedElements);
-            // run layout
-            const layout = cy.layout({
-                name: "cola",
-                nodeGap: 5,
-                edgeLength: 100,
-                animate: true,
-                randomize: false,
-                maxSimulationTime: 1500,
-            });
+            // run layout: rows by tier, unless the lab file groups its own nodes
+            const tiered = tieredLayoutPositions(cy);
+            const layout = tiered
+                ? cy.layout({
+                    name: "preset",
+                    positions: (node) => tiered[node.id()],
+                    fit: true,
+                    padding: 30,
+                    animate: false,
+                })
+                : cy.layout({
+                    name: "cola",
+                    nodeGap: 5,
+                    edgeLength: 100,
+                    animate: true,
+                    randomize: false,
+                    maxSimulationTime: 1500,
+                });
             layout.run();
+            // A lab of a few devices would fill the window with giant icons.
+            if (tiered && cy.zoom() > TIERED_MAX_ZOOM) {
+                cy.zoom(TIERED_MAX_ZOOM);
+                cy.center();
+            }
 
             // remove node topoviewer and clean up orphaned parent references
             topoViewerNode = cy.filter('node[name = "topoviewer"]');

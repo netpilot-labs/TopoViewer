@@ -71,7 +71,7 @@ func TestUnmarshalContainerLabTopoV2_TypeInvalid(t *testing.T) {
 
 func TestUnmarshalContainerLabTopoV2_DefaultRoleByKind(t *testing.T) {
 	// netpilot-labs/TopoViewer#29: an unlabeled vJunos node gets its kind's icon;
-	// a topoViewer-role label still wins, and other kinds keep "pe".
+	// a topoViewer-role label still wins, and a kind with no rule is a router.
 	topo := `{"name": "roles", "type": "clab", "links": [], "nodes": [
 		{"id": "r1", "kind": "juniper_vjunosrouter", "labels": {}},
 		{"id": "s1", "kind": "juniper_vjunosswitch", "labels": {}},
@@ -93,7 +93,7 @@ func TestUnmarshalContainerLabTopoV2_DefaultRoleByKind(t *testing.T) {
 	if err := json.Unmarshal(out, &elems); err != nil {
 		t.Fatalf("cytoscape payload is not a JSON array: %v", err)
 	}
-	want := map[string]string{"r1": "router", "s1": "leaf", "s2": "spine", "n1": "pe"}
+	want := map[string]string{"r1": "router", "s1": "leaf", "s2": "spine", "n1": "router"}
 	got := map[string]string{}
 	for _, e := range elems {
 		if e.Group == "nodes" {
@@ -104,5 +104,76 @@ func TestUnmarshalContainerLabTopoV2_DefaultRoleByKind(t *testing.T) {
 		if got[id] != role {
 			t.Errorf("node %s role = %q, want %q", id, got[id], role)
 		}
+	}
+}
+
+func TestLayoutHints(t *testing.T) {
+	cases := []struct {
+		kind, nodeType, image, name string
+		role                        string
+		tier                        int
+	}{
+		{"cisco_iol", "", "iol:17", "r1", "router", tierMiddle},
+		{"cisco_iol", "L2", "iol-l2:17", "sw1", "leaf", tierAccess},
+		{"cisco_iol", "l2", "iol-l2:17", "core-sw1", "spine", tierCore},
+		{"arista_ceos", "", "ceos:4", "dc1-spine2", "spine", tierCore},
+		{"arista_ceos", "", "ceos:4", "leaf3", "leaf", tierMiddle},
+		{"nokia_srlinux", "", "srlinux", "leaf1", "leaf", tierMiddle},
+		{"nokia_srlinux", "", "srlinux", "spine1", "spine", tierCore},
+		{"frr", "", "quay.io/frrouting/frr:containerlab-10", "pe1", "router", tierEdge},
+		{"cisco_xrd", "", "xrd", "p1", "router", tierMiddle},
+		{"cisco_xrd", "", "xrd", "core1", "router", tierCore},
+		{"paloalto_panos", "", "panos", "pa1", "dcgw", tierEdge},
+		{"fortinet_fortigate", "", "fgt", "dc-fw-leaf", "dcgw", tierEdge},
+		{"linux", "", "alpine:3", "host1", "server", tierEndpoint},
+		{"linux", "", "alpine:3", "spine-probe", "server", tierEndpoint},
+		{"linux", "", "frrouting/frr:v8.4.1", "edge1", "router", tierEdge},
+		{"some_new_kind", "", "x", "access-7", "router", tierAccess},
+	}
+	for _, c := range cases {
+		role, tier := layoutHints(c.kind, c.nodeType, c.image, c.name)
+		if role != c.role || tier != c.tier {
+			t.Errorf("layoutHints(%s, %q, %s, %s) = %s, %d; want %s, %d",
+				c.kind, c.nodeType, c.image, c.name, role, tier, c.role, c.tier)
+		}
+	}
+}
+
+func TestUnmarshalContainerLabTopoV2_LayoutTier(t *testing.T) {
+	topo := `{"name": "tiers", "type": "clab", "links": [], "nodes": [
+		{"id": "spine1", "kind": "arista_ceos", "labels": {}},
+		{"id": "host1", "kind": "linux", "image": "alpine:3", "labels": {}}
+	]}`
+	cyTopo := CytoTopology{}
+	out, err := cyTopo.UnmarshalContainerLabTopoV2([]byte(topo), "clab", nil)
+	if err != nil {
+		t.Fatalf("valid topology returned error: %v", err)
+	}
+	var elems []struct {
+		Group string `json:"group"`
+		Data  struct {
+			ID        string `json:"id"`
+			ExtraData struct {
+				LayoutTier *int `json:"layoutTier"`
+			} `json:"extraData"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(out, &elems); err != nil {
+		t.Fatalf("cytoscape payload is not a JSON array: %v", err)
+	}
+	want := map[string]int{"spine1": tierCore, "host1": tierEndpoint}
+	seen := 0
+	for _, e := range elems {
+		tier, ok := want[e.Data.ID]
+		if e.Group != "nodes" || !ok {
+			continue
+		}
+		seen++
+		if e.Data.ExtraData.LayoutTier == nil || *e.Data.ExtraData.LayoutTier != tier {
+			t.Errorf("node %s layoutTier = %v, want %d", e.Data.ID, e.Data.ExtraData.LayoutTier, tier)
+		}
+	}
+	if seen != len(want) {
+		t.Fatalf("saw %d of %d nodes", seen, len(want))
 	}
 }

@@ -25,13 +25,6 @@ import (
 	tools "github.com/asadarafat/topoViewer/go_tools"
 )
 
-// defaultRoleByKind picks the icon (topoViewer-role) for a node that carries no
-// topoViewer-role label; any kind not listed here keeps the "pe" router icon.
-var defaultRoleByKind = map[string]string{
-	"juniper_vjunosrouter": "router",
-	"juniper_vjunosswitch": "leaf",
-}
-
 type ClabTopoV2 struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
@@ -245,14 +238,11 @@ func (cyTopo *CytoTopology) UnmarshalContainerLabTopoV2(topoFile []byte, clabHos
 		cytoJson.Data.ID = node.ID
 		cytoJson.Data.Weight = "30"
 		cytoJson.Data.Name = node.ID
-		cytoJson.Data.TopoViewerRole = node.Labels.TopoViewerRole
+		hintRole, hintTier := layoutHints(node.Kind, node.Labels.ClabNodeType, node.Image, node.ID)
 		if len(node.Labels.TopoViewerRole) != 0 {
 			cytoJson.Data.TopoViewerRole = node.Labels.TopoViewerRole
-		} else if role, ok := defaultRoleByKind[node.Kind]; ok {
-			cytoJson.Data.TopoViewerRole = role
 		} else {
-			// defaulting to "PE"
-			cytoJson.Data.TopoViewerRole = "pe"
+			cytoJson.Data.TopoViewerRole = hintRole
 		}
 		// if node.ID == "topoviewer" {
 		// 	cytoJson.Data.Lat = "51.45664108633426"
@@ -285,6 +275,7 @@ func (cyTopo *CytoTopology) UnmarshalContainerLabTopoV2(topoFile []byte, clabHos
 		cytoJson.Data.ExtraData = map[string]interface{}{
 			"clabServerUsername":    Username,
 			"id":                    node.ID,
+			"layoutTier":            hintTier,
 			"weight":                "3",
 			"name":                  node.Shortname,
 			"index":                 node.Index,
