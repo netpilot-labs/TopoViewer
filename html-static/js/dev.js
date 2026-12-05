@@ -124,19 +124,43 @@ function tieredLayoutPositions(cy) {
         for (let line = 0; line < lines; line++) {
             const members = row.slice(line * perLine, (line + 1) * perLine);
             const shift = lines > 1 && line % 2 === 1 ? TIERED_COL_GAP / 2 : 0;
-            // A link between two members that are not side by side would run
-            // behind the ones between them: step every other member down.
-            const zigzag = members.some((id, i) => members.some((other, j) => j > i + 1 && neighbours[id].has(other)));
             members.forEach((id, i) => {
-                positions[id] = {
-                    x: (i - (members.length - 1) / 2) * TIERED_COL_GAP + shift,
-                    y: y + (zigzag && i % 2 === 1 ? TIERED_ROW_GAP * 0.4 : 0),
-                };
+                positions[id] = { x: (i - (members.length - 1) / 2) * TIERED_COL_GAP + shift, y };
             });
-            y += (line < lines - 1 ? TIERED_ROW_GAP * 0.7 : TIERED_ROW_GAP) + (zigzag ? TIERED_ROW_GAP * 0.4 : 0);
+            y += line < lines - 1 ? TIERED_ROW_GAP * 0.7 : TIERED_ROW_GAP;
         }
     });
     return withMarkers(positions);
+}
+
+/**
+ * A link between two devices of one line, with other devices between them,
+ * would run straight behind those devices: bow it over the line, higher the
+ * further it spans, so no link reads as a link to a device it only passes.
+ */
+function tieredCurveLongLinks(cy, positions) {
+    const lineOf = {};
+    Object.keys(positions).forEach((id) => {
+        if (/-status(?:Green|Red)$/.test(id)) return;
+        const key = positions[id].y;
+        (lineOf[key] = lineOf[key] || []).push(positions[id].x);
+    });
+    cy.edges().forEach((edge) => {
+        const a = positions[edge.data("source")];
+        const b = positions[edge.data("target")];
+        if (!a || !b || a.y !== b.y) return;
+        const left = Math.min(a.x, b.x);
+        const right = Math.max(a.x, b.x);
+        const between = lineOf[a.y].filter((x) => x > left && x < right).length;
+        if (between === 0) return;
+        // A positive distance bows to the right of source → target.
+        const up = (a.x < b.x ? -1 : 1) * (14 + 7 * between);
+        edge.style({
+            "curve-style": "unbundled-bezier",
+            "control-point-distances": up,
+            "control-point-weights": 0.5,
+        });
+    });
 }
 
 /** Walk the links so ring neighbours are linked nodes where they can be. */
@@ -838,6 +862,7 @@ document.addEventListener("DOMContentLoaded", async function () {
                     maxSimulationTime: 1500,
                 });
             layout.run();
+            if (tiered) tieredCurveLongLinks(cy, tiered);
             // A lab of a few devices would fill the window with giant icons.
             if (tiered && cy.zoom() > TIERED_MAX_ZOOM) {
                 cy.zoom(TIERED_MAX_ZOOM);
@@ -3419,7 +3444,8 @@ async function captureAndSaveViewportAsDrawIo(cy) {
     }
 
     cy.nodes().forEach(function (node) {
-        const svgBase64 = svgBase64ByRole[node.data("topoViewerRole")] || (node.isParent() ? 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMSIgaGVpZ2h0PSIxIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' : null);
+        // A role with no export image (server, bridge, rgw) still exports, as a router.
+        const svgBase64 = svgBase64ByRole[node.data("topoViewerRole")] || (node.isParent() ? 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMSIgaGVpZ2h0PSIxIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' : (node.data("topoViewerRole") && !/status(?:Green|Red)/.test(node.id()) ? svgBase64ByRole.router : null));
 
         if (svgBase64) {
             // Add parent nodes at the start of the array for bottom-layer rendering
