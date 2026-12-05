@@ -141,6 +141,7 @@ function tieredLayoutPositions(cy) {
 function tieredCurveLongLinks(cy, positions) {
     const devices = Object.keys(positions).filter((id) => !/-status(?:Green|Red)$/.test(id));
     const CLEAR = 10; // closer than this to a device centre is behind its icon
+    const parallel = {};
     cy.edges().forEach((edge) => {
         const from = edge.data("source");
         const to = edge.data("target");
@@ -159,12 +160,26 @@ function tieredCurveLongLinks(cy, positions) {
             return Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / length < CLEAR;
         }).length;
         if (passed === 0) return;
+        // Parallel links between the same two devices fan out, as they do
+        // when drawn straight.
+        const pair = [from, to].sort().join("\u0000");
+        const nth = parallel[pair] = (parallel[pair] ?? -1) + 1;
         // A positive distance bows to the right of source → target: a link
-        // along a row always bows over it.
-        const side = dy === 0 && dx > 0 ? -1 : 1;
+        // along a row always bows over it, whichever end is its source.
+        const over = dy === 0 ? (dx > 0 ? -1 : 1) : (from < to ? 1 : -1);
+        edge.scratch("tieredBow", over * (14 + 7 * passed + 9 * nth));
+    });
+    tieredApplyBows(cy);
+}
+
+/** Draw the bows; loadCytoStyle clears inline styles, so it calls this too. */
+function tieredApplyBows(cy) {
+    cy.edges().forEach((edge) => {
+        const bow = edge.scratch("tieredBow");
+        if (typeof bow !== "number") return;
         edge.style({
             "curve-style": "unbundled-bezier",
-            "control-point-distances": side * (14 + 7 * passed),
+            "control-point-distances": bow,
             "control-point-weights": 0.5,
         });
     });
@@ -3705,6 +3720,7 @@ function avoidEdgeLabelOverlap(cy) {
 function loadCytoStyle(cy) {
     cy.nodes().removeStyle();
     cy.edges().removeStyle();
+    tieredApplyBows(cy);
 
     // detect light or dark mode
     const colorScheme = detectColorScheme();
