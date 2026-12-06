@@ -171,10 +171,6 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
-var StartTime = time.Now()
-var connections = make(map[*websocket.Conn]bool)
-var connectionsMu sync.Mutex
-
 // Topology state served by the HTTP handlers: populated by Clab() at startup,
 // atomically re-populated by reloadTopoFile() on /reload-topo — without the
 // swap, nodes added by a later redeploy are invisible to every endpoint (dead
@@ -535,52 +531,6 @@ func Clab(_ *cobra.Command, _ []string) error {
 					}
 					time.Sleep(2 * time.Second)
 					log.Infof("Sending telemetry via WebSocket: %v", message)
-				}
-			}
-		})
-
-	//// websocketUptime endpoint
-	router.HandleFunc("/uptime",
-		func(w http.ResponseWriter, r *http.Request) {
-			var message time.Duration
-
-			// Upgrade this connection to a WebSocket connection
-			uptime, err := upgrader.Upgrade(w, r, nil)
-			if err != nil {
-				log.Info(err)
-				return // Return to exit the handler if WebSocket upgrade fails
-			}
-			defer func() {
-				// Remove the connection from the active connections list when the handler exits
-				connectionsMu.Lock()
-				delete(connections, uptime)
-				connectionsMu.Unlock()
-				uptime.Close() // Close the WebSocket connection when the handler exits
-			}()
-
-			log.Infof("uptime endpoint called")
-
-			// Simulating uptime...
-			// Add the new connection to the active connections list
-			connectionsMu.Lock()
-			connections[uptime] = true
-			connectionsMu.Unlock()
-
-			for {
-				select {
-				case <-r.Context().Done():
-					log.Info("WebSocket connection closed due to client disconnect")
-					return // Return to exit the loop when the client disconnects
-				default:
-					log.Debugf("Uptime %s\n", time.Since(StartTime))
-					message = time.Since(StartTime)
-					uptimeString := strings.Split(strings.Split(message.String(), "s")[0], ".")[0] + "s"
-					err = uptime.WriteMessage(websocket.TextMessage, []byte(uptimeString))
-					if err != nil {
-						log.Debug("Error writing message:", err)
-						return // Return to exit the handler if write fails
-					}
-					time.Sleep(10 * time.Second)
 				}
 			}
 		})

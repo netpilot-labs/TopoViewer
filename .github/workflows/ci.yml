@@ -45,3 +45,5 @@ jobs:
             echo "checking $f"
             node --check "$f"
           done
+      - name: layout tests
+        run: node --test tests/js/tieredLayout.test.js
