@@ -7,7 +7,9 @@ This repository owns `CLAUDE.md`; `AGENTS.md` links to it. Shared skills and scr
 
 NetPilot's fork of TopoViewer (Go backend in `go_*/`, Cytoscape.js frontend in `html-static/` and `html-template/clab/`):
 the lab graph, SSH terminals and packet capture on the user's VM. PRs target `development`; run the checks in
-`.github/workflows/ci.yml` (gofmt, `go build/vet/test ./...`, `node --check` on the JS) before pushing.
+`.github/workflows/ci.yml` (gofmt, `go build/vet/test ./...`, `node --check` on the JS, `node --test tests/js/`) before pushing.
+The first-draw layout lives in `html-static/js/tieredLayout.js` so `tests/js` can run it on a headless Cytoscape; a styled
+one (`styleEnabled: true`, needed for styles and box bounds) keeps the test process alive until `cy.destroy()`.
 
 ## How a change ships
 
