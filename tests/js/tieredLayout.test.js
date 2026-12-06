@@ -168,6 +168,17 @@ test("groups: the box style survives a style reload", () => {
     assert.equal(box.style("border-style"), "dashed");
 });
 
+test("groups: a box's name draws above the links crossing it, the box passes events through (#49)", () => {
+    const { devices, links } = twoSites();
+    const cy = lab(devices, links);
+    draw(cy);
+    cy.nodes(".tiered-group").forEach((box) => {
+        assert.equal(box.style("z-compound-depth"), "top");
+        assert.equal(box.style("events"), "no");
+        assert.equal(Number(box.style("text-background-opacity")), 1);
+    });
+});
+
 test("groups: a device with no group sits outside every box", () => {
     const { devices, links } = twoSites();
     devices.push(["mgmt", 3, ""]);

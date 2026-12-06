@@ -15,6 +15,10 @@ const TIERED_MAX_ZOOM = 3.2;
 const TIERED_BOX_PAD = 16;
 const TIERED_BOX_GAP = 44;
 const TIERED_BOX_PREFIX = "tiered-group:";
+// A box's padding around its devices, and the gap between its name, inside
+// its top edge, and its first devices.
+const TIERED_BOX_PADDING = 10;
+const TIERED_LABEL_GAP = 4;
 
 /** A device's two status markers follow it; they are not devices. */
 function tieredMarkerOwner(cy, n) {
@@ -320,21 +324,41 @@ function tieredApplyStyles(cy) {
         "border-width": 1,
         "border-style": "dashed",
         "border-color": "#8F96AC",
-        "padding": "10px",
+        "padding": `${TIERED_BOX_PADDING}px`,
         "label": "data(name)",
         "text-valign": "top",
         "text-halign": "left",
         "text-margin-x": 0,
         "text-margin-y": -2,
         "font-size": "9px",
+        "text-background-color": "#000000",
+        "text-background-opacity": 1,
         "z-index": 1,
+        // A box is often one device wide, so the links from the group above
+        // cross its top edge wherever the name sits, with their interface
+        // labels just above it. The name sits inside the box under its top
+        // edge, in room added above the devices, and the box draws above
+        // links and devices (its body is clear) so nothing covers the name;
+        // it takes no events, so what is inside it stays clickable.
+        "z-compound-depth": "top",
+        "events": "no",
     });
-    // The label sits over the box's top-left corner, clear of the links that
-    // enter the box from the group above: a left-aligned compound label ends
-    // at the box's left edge, so it moves right by its own width.
+    // A left-aligned compound label above the box ends at its top-left
+    // corner: it moves right by its width and down by its height. The box
+    // grows upwards by what the name needs beyond its padding, so the name
+    // sits just over the first devices, below the interface labels of the
+    // links that enter there.
     cy.nodes(".tiered-group").forEach((box) => {
         const label = box.boundingBox({ includeNodes: false, includeEdges: false, includeLabels: true, includeOverlays: false });
-        if (label.w > 0) box.style("text-margin-x", label.w + 1);
+        if (label.w === 0) return;
+        const devices = box.children().boundingBox({ includeLabels: true, includeEdges: false, includeOverlays: false });
+        box.style({
+            "text-margin-x": label.w + 2,
+            "text-margin-y": label.h + 2,
+            "min-height": devices.h + Math.max(0, label.h + 2 + TIERED_LABEL_GAP - TIERED_BOX_PADDING),
+            "min-height-bias-top": 1,
+            "min-height-bias-bottom": 0,
+        });
     });
 }
 
