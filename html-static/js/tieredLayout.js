@@ -283,7 +283,15 @@ function tieredGroupBoxes(cy) {
         let parent = null;
         if (group !== "") {
             parent = TIERED_BOX_PREFIX + group;
-            cy.add({ group: "nodes", data: { id: parent, name: group }, classes: "tiered-group", selectable: false });
+            // The GeoMap layout reads every node's lat and lng: a box takes
+            // its first device's.
+            const first = cy.getElementById(ids[0]);
+            cy.add({
+                group: "nodes",
+                data: { id: parent, name: group, lat: first.data("lat"), lng: first.data("lng") },
+                classes: "tiered-group",
+                selectable: false,
+            });
         }
         ids.forEach((id) => cy.getElementById(id).move({ parent }));
     });

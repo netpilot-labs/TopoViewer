@@ -21,7 +21,7 @@ function lab(devices, links, parentOf = () => DEFAULT_PARENT) {
     devices.forEach(([id, tier, group]) => {
         const parent = parentOf(id);
         parents.add(parent);
-        elements.push({ data: { id, name: id, parent, extraData: { layoutTier: tier, group: group || "" } } });
+        elements.push({ data: { id, name: id, parent, lat: "52.5", lng: "13.4", extraData: { layoutTier: tier, group: group || "" } } });
         elements.push({ data: { id: `${id}-statusRed`, name: `${id}-statusRed` } });
         elements.push({ data: { id: `${id}-statusGreen`, name: `${id}-statusGreen` } });
     });
@@ -149,6 +149,8 @@ test("groups: one box per group, tiers inside, the WAN on top centred", () => {
     const apart = (p, q) => p.x2 < q.x1 || q.x2 < p.x1 || p.y2 < q.y1 || q.y2 < p.y1;
     assert.ok(apart(bb.nyc, bb.sfo) && apart(bb.wan, bb.nyc) && apart(bb.wan, bb.sfo), "boxes do not overlap");
     assert.ok(cy.getElementById(DEFAULT_PARENT).empty(), "the emptied default parent is gone");
+    // the GeoMap layout reads lat and lng off every node, boxes included
+    boxes.forEach((b) => assert.deepEqual([b.data("lat"), b.data("lng")], ["52.5", "13.4"]));
 
     // markers follow their device
     assert.deepEqual(positions["nyc-acc2-statusRed"], positions["nyc-acc2"]);
