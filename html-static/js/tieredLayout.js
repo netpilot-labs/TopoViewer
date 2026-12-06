@@ -315,10 +315,18 @@ function tieredApplyStyles(cy) {
         "padding": "10px",
         "label": "data(name)",
         "text-valign": "top",
-        "text-halign": "center",
-        "text-margin-y": -3,
+        "text-halign": "left",
+        "text-margin-x": 0,
+        "text-margin-y": -2,
         "font-size": "9px",
         "z-index": 1,
+    });
+    // The label sits over the box's top-left corner, clear of the links that
+    // enter the box from the group above: a left-aligned compound label ends
+    // at the box's left edge, so it moves right by its own width.
+    cy.nodes(".tiered-group").forEach((box) => {
+        const label = box.boundingBox({ includeNodes: false, includeEdges: false, includeLabels: true, includeOverlays: false });
+        if (label.w > 0) box.style("text-margin-x", label.w + 1);
     });
 }
 
