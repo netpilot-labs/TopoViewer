@@ -15,7 +15,11 @@
 	console.log("routerId:", routerId);
 	console.log("routerNameForTitle:", routerNameForTitle);
 
-	document.title = `TopoViewer::${routerNameForTitle || routerId}`;
+	// ?Shell=vm opens the VM's own shell: no device command is typed
+	// (FE VM shell button).
+	var vmShell = urlParam('Shell') === 'vm';
+
+	document.title = vmShell ? 'VM shell' : `TopoViewer::${routerNameForTitle || routerId}`;
 
 
 	// Initialize the terminal with the desired options
@@ -208,8 +212,10 @@
 			"exited|created|dead|paused|removing|*[Nn]o\\ such\\ *) printf '\\n%s is not running. Ask the agent in the chat " +
 			"to redeploy this lab, then open the terminal again.\\n\\n' '" + routerName + "';; " +
 			"*) " + terminalCommand + ";; esac";
-		console.log("Terminal command: " + terminalCommand + " (kind: " + nodeKind + ", image: " + nodeImage + ")");
-		ws.send(terminalCommand + "\n");
+		if (!vmShell) {
+			console.log("Terminal command: " + terminalCommand + " (kind: " + nodeKind + ", image: " + nodeImage + ")");
+			ws.send(terminalCommand + "\n");
+		}
 
 
 
