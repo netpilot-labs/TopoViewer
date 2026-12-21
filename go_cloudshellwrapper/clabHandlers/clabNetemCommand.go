@@ -94,3 +94,13 @@ func ParseNetemCommand(command string) ([]string, error) {
 	}
 	return tokens, nil
 }
+
+// netemNode is the -n value of a vector ParseNetemCommand returned.
+func netemNode(argv []string) string {
+	for i, arg := range argv {
+		if arg == "-n" && i+1 < len(argv) {
+			return argv[i+1]
+		}
+	}
+	return ""
+}

@@ -127,7 +127,7 @@ func postImpairment(deployment, param1 string) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(map[string]interface{}{"param1": param1})
 	r := httptest.NewRequest(http.MethodPost, "/clab-link-impairment", bytes.NewReader(body))
 	w := httptest.NewRecorder()
-	ClabEdgeSetImpairment(w, r, &topoengine.CytoTopology{}, deployment, "user", "", "127.0.0.1", "")
+	ClabEdgeSetImpairment(w, r, netemLab(), deployment, "user", "", "127.0.0.1", "")
 	return w
 }
 
@@ -172,7 +172,7 @@ func TestSetImpairmentColocatedBadBody(t *testing.T) {
 	for _, body := range []string{"", "{", `{"param1": 5}`, `{"param2": "x"}`, `[]`} {
 		r := httptest.NewRequest(http.MethodPost, "/clab-link-impairment", strings.NewReader(body))
 		w := httptest.NewRecorder()
-		ClabEdgeSetImpairment(w, r, &topoengine.CytoTopology{}, DeploymentColocated, "user", "", "127.0.0.1", "")
+		ClabEdgeSetImpairment(w, r, netemLab(), DeploymentColocated, "user", "", "127.0.0.1", "")
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%q: status %d", body, w.Code)
 		}
@@ -186,7 +186,7 @@ func getImpairment(node, iface string) *httptest.ResponseRecorder {
 	q := url.Values{"param1": {node}, "param2": {iface}}
 	r := httptest.NewRequest(http.MethodGet, "/clab-link-impairment?"+q.Encode(), nil)
 	w := httptest.NewRecorder()
-	ClabEdgeGetImpairment(w, r, &topoengine.CytoTopology{}, DeploymentColocated, "user", "", "127.0.0.1", "")
+	ClabEdgeGetImpairment(w, r, netemLab(), DeploymentColocated, "user", "", "127.0.0.1", "")
 	return w
 }
 
@@ -232,7 +232,7 @@ func TestGetImpairmentColocatedRejectsBadArguments(t *testing.T) {
 func TestGetImpairmentColocatedCommandFailure(t *testing.T) {
 	f := withRunner(t)
 	f.err = errors.New("boom")
-	if w := getImpairment("r1", "eth1"); w.Code != http.StatusInternalServerError {
+	if w := getImpairment("clab-lab-r1", "eth1"); w.Code != http.StatusInternalServerError {
 		t.Errorf("status %d", w.Code)
 	}
 }
@@ -249,5 +249,41 @@ func TestPythonActionGoneInColocatedMode(t *testing.T) {
 	}
 	if len(f.calls) != 0 {
 		t.Fatalf("calls %v", f.calls)
+	}
+}
+
+// netemLab is a served lab with one node, clab-lab-r1.
+func netemLab() *topoengine.CytoTopology {
+	topo := &topoengine.CytoTopology{}
+	if err := json.Unmarshal([]byte(`{"name":"lab","nodes":[{"longname":"clab-lab-r1"}]}`), &topo.ClabTopoDataV2); err != nil {
+		panic(err)
+	}
+	return topo
+}
+
+// A container name from the browser is served only when the lab holds it: the same host runs the user's other labs
+// (NetPilot-2-Backend#2438).
+func TestRoutesRefuseAContainerOutsideTheLab(t *testing.T) {
+	f := withRunner(t)
+	if w := getImpairment("clab-other-r1", "eth1"); w.Code != http.StatusNotFound {
+		t.Errorf("impairment GET: %d", w.Code)
+	}
+	set := "/usr/bin/containerlab tools netem set -n clab-other-r1 -i eth1 --loss 100"
+	if w := postImpairment(DeploymentColocated, set); w.Code != http.StatusNotFound {
+		t.Errorf("impairment POST: %d", w.Code)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("ran %v", f.calls)
+	}
+	mac := httptest.NewRecorder()
+	ClabEdgeGetMacAddress(mac, httptest.NewRequest(http.MethodGet, "/x?param1=clab-lab-r1&param2=clab-other-r1", nil), netemLab())
+	sub := httptest.NewRecorder()
+	GetDockerSubInterfacesViaUnixSocket(sub, httptest.NewRequest(http.MethodGet, "/x?param1=clab-other-r1&param2=eth1", nil), netemLab())
+	ns := httptest.NewRecorder()
+	GetDockerNetworkNamespaceIDViaUnixSocket(ns, httptest.NewRequest(http.MethodGet, "/x?param1=clab-other-r1", nil), netemLab(), DeploymentColocated, "", "", "", "")
+	for name, w := range map[string]*httptest.ResponseRecorder{"mac": mac, "subinterfaces": sub, "namespace": ns} {
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", name, w.Code)
+		}
 	}
 }

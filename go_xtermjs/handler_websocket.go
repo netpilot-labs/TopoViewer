@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +27,9 @@ type HandlerOpts struct {
 	Arguments []string
 	// Command is the path to the binary we should create a TTY for
 	Command string
+	// CommandFor, when set, picks the TTY's command from the request instead of
+	// Command; its error is a 404 and no upgrade
+	CommandFor func(*http.Request) ([]string, error)
 	// ConnectionErrorLimit defines the number of consecutive errors that can happen
 	// before a connection is considered unusable
 	ConnectionErrorLimit int
@@ -71,13 +73,23 @@ var ensureUser = func(username string, clog Logger) error {
 }
 
 // ttyCommand runs the terminal command as the non-root lab user.
-var ttyCommand = func(username, command string) *exec.Cmd {
-	return exec.Command("sudo", "-u", username, command)
+var ttyCommand = func(username string, argv ...string) *exec.Cmd {
+	return exec.Command("sudo", append([]string{"-u", username}, argv...)...)
 }
 
 func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func(http.ResponseWriter, *http.Request) {
 
 	return func(w http.ResponseWriter, r *http.Request) {
+
+		argv := []string{opts.Command}
+		if opts.CommandFor != nil {
+			picked, err := opts.CommandFor(r)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+			argv = picked
+		}
 
 		connectionErrorLimit := opts.ConnectionErrorLimit
 		if connectionErrorLimit < 0 {
@@ -120,9 +132,12 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 			return
 		}
 
-		cmd := ttyCommand(nonRootUser, opts.Command)
-		clog.Debugf("starting new tty using command '%s' with arguments ['%s']...", cmd.Path, strings.Join(cmd.Args[1:], "', '"))
+		cmd := ttyCommand(nonRootUser, argv...)
+		clog.Debugf("starting new tty using command '%s'...", argv[0])
 		cmd.Env = os.Environ()
+		if os.Getenv("TERM") == "" {
+			cmd.Env = append(cmd.Env, "TERM=xterm")
+		}
 		tty, err := pty.Start(cmd)
 		if err != nil {
 			message := fmt.Sprintf("failed to start tty: %s", err)

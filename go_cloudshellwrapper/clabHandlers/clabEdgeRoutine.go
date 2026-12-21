@@ -20,16 +20,14 @@ import (
 
 func ClabEdgeGetMacAddress(w http.ResponseWriter, r *http.Request, cyTopo *topoengine.CytoTopology) {
 	query := r.URL.Query()
-
-	queriesList := make([]string, 0)
-	for _, values := range query {
-		queriesList = append(queriesList, values...)
+	source, target := query.Get("param1"), query.Get("param2")
+	if !cyTopo.HasNode(source) || !cyTopo.HasNode(target) {
+		http.Error(w, errNotInLab, http.StatusNotFound)
+		return
 	}
 
-	log.Info("queriesList: ", queriesList)
-
 	// Call the function to get Docker connected interfaces
-	data, err := GetDockerConnectedInterfacesViaUnixSocket(queriesList[0], queriesList[1])
+	data, err := GetDockerConnectedInterfacesViaUnixSocket(source, target)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -173,6 +171,10 @@ func ClabEdgeSetImpairment(w http.ResponseWriter, r *http.Request, cyTopo *topoe
 			http.Error(w, "Unsupported impairment command", http.StatusBadRequest)
 			return
 		}
+		if !cyTopo.HasNode(netemNode(argv)) {
+			http.Error(w, errNotInLab, http.StatusNotFound)
+			return
+		}
 		log.Info("command: ", strings.Join(argv, " "))
 		returnData, err = tools.RunLocal(argv...)
 	} else {
@@ -216,6 +218,10 @@ func clabEdgeGetImpairmentLocal(w http.ResponseWriter, r *http.Request, cyTopo *
 	nodeId, interfaceId := query.Get("param1"), query.Get("param2")
 	if !ValidNetemNode(nodeId) || !ValidNetemInterface(interfaceId) {
 		http.Error(w, "Invalid query parameters", http.StatusBadRequest)
+		return
+	}
+	if !cyTopo.HasNode(nodeId) {
+		http.Error(w, errNotInLab, http.StatusNotFound)
 		return
 	}
 

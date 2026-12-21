@@ -50,3 +50,15 @@ type CytoJson struct {
 	Grabbable  bool   `json:"grabbable"`
 	Classes    string `json:"classes"`
 }
+
+// HasNode reports whether longname is a container of this lab. The routes that
+// take a container name from the browser check it, so a viewer serves its own
+// lab and no other container on the host.
+func (cyTopo *CytoTopology) HasNode(longname string) bool {
+	for _, node := range cyTopo.ClabTopoDataV2.Nodes {
+		if longname != "" && node.Longname == longname {
+			return true
+		}
+	}
+	return false
+}

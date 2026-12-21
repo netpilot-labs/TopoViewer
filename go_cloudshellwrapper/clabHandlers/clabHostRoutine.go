@@ -24,6 +24,9 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// errNotInLab answers a request that names a container outside the served lab.
+const errNotInLab = "No such node in this lab"
+
 // Define a struct to match the structure of the JSON data
 type DockerNodeStatus struct {
 	Command      string      `json:"Command"`
@@ -44,20 +47,11 @@ type DockerNodeStatus struct {
 
 func GetDockerNetworkNamespaceIDViaUnixSocket(w http.ResponseWriter, r *http.Request, cyTopo *topoengine.CytoTopology, deploymentType string, clabUser string, clabPass string, clabHost string, clabServerAddress string) {
 
-	// Parse query parameters
-	query := r.URL.Query()
-	queriesList := make([]string, 0)
-	for _, values := range query {
-		queriesList = append(queriesList, values...)
-	}
-
-	if len(queriesList) < 1 {
-		http.Error(w, "Invalid query parameters", http.StatusBadRequest)
-		log.Info("Insufficient query parameters")
+	containerID := r.URL.Query().Get("param1")
+	if !cyTopo.HasNode(containerID) {
+		http.Error(w, errNotInLab, http.StatusNotFound)
 		return
 	}
-
-	containerID := queriesList[0]
 
 	log.Infof("GetDockerNetworkNamespaceIDViaUnixSocket: containerID: %s", containerID)
 
@@ -531,21 +525,12 @@ func GetDockerConnectedInterfacesViaUnixSocket(sourceContainer, targetContainer 
 
 func GetDockerSubInterfacesViaUnixSocket(w http.ResponseWriter, r *http.Request, cyTopo *topoengine.CytoTopology) {
 
-	// Parse query parameters
 	query := r.URL.Query()
-	queriesList := make([]string, 0)
-	for _, values := range query {
-		queriesList = append(queriesList, values...)
-	}
-
-	if len(queriesList) < 1 {
-		http.Error(w, "Invalid query parameters", http.StatusBadRequest)
-		log.Info("Insufficient query parameters")
+	containerID, interfaceID := query.Get("param1"), query.Get("param2")
+	if !cyTopo.HasNode(containerID) {
+		http.Error(w, errNotInLab, http.StatusNotFound)
 		return
 	}
-
-	containerID := queriesList[0]
-	interfaceID := queriesList[1]
 
 	// Step 1: Create a Docker client connected to the Unix socket
 	cli, err := client.NewClientWithOpts(

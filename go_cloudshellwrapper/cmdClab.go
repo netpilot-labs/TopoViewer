@@ -430,6 +430,11 @@ func Clab(_ *cobra.Command, _ []string) error {
 	}
 	router.HandleFunc(pathXTermJS, xtermjs.GetHandler(xtermjsHandlerOptions, "TEST", clabHostUsername))
 
+	// the console of one node of this lab (console.go), never the host's shell
+	consoleOptions := xtermjsHandlerOptions
+	consoleOptions.CommandFor = consoleRequestArgv
+	router.HandleFunc("/console", xtermjs.GetHandler(consoleOptions, "TEST", clabHostUsername))
+
 	// readiness probe endpoint
 	router.HandleFunc(pathReadiness,
 		func(w http.ResponseWriter, r *http.Request) {

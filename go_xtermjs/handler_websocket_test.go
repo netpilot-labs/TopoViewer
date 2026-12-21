@@ -1,6 +1,7 @@
 package xtermjs
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -25,7 +26,7 @@ func serve(t *testing.T, script string) (string, chan struct{}) {
 	t.Helper()
 	oldUser, oldCmd := ensureUser, ttyCommand
 	ensureUser = func(string, Logger) error { return nil }
-	ttyCommand = func(_, _ string) *exec.Cmd { return exec.Command("/bin/sh", "-c", script) }
+	ttyCommand = func(string, ...string) *exec.Cmd { return exec.Command("/bin/sh", "-c", script) }
 	t.Cleanup(func() { ensureUser, ttyCommand = oldUser, oldCmd })
 
 	returned := make(chan struct{}, 1)
@@ -103,4 +104,42 @@ func TestMissedPongEndsTheSessionOnce(t *testing.T) {
 		t.Fatal("a client that never pongs kept the session open")
 	}
 	time.Sleep(500 * time.Millisecond) // a second stop() would panic here
+}
+
+// CommandFor decides the terminal's command from the request, and its refusal means no upgrade at all.
+func TestCommandForPicksOrRefuses(t *testing.T) {
+	oldUser, oldCmd := ensureUser, ttyCommand
+	ensureUser = func(string, Logger) error { return nil }
+	ran := make(chan []string, 1)
+	ttyCommand = func(_ string, argv ...string) *exec.Cmd {
+		ran <- argv
+		return exec.Command("/bin/sh", "-c", "sleep 5")
+	}
+	t.Cleanup(func() { ensureUser, ttyCommand = oldUser, oldCmd })
+	srv := httptest.NewServer(http.HandlerFunc(GetHandler(HandlerOpts{
+		AllowedHostnames:   []string{"127.0.0.1"},
+		Command:            "/bin/bash",
+		MaxBufferSizeBytes: 512,
+		CreateLogger:       func(string, *http.Request) Logger { return quietLogger{} },
+		CommandFor: func(r *http.Request) ([]string, error) {
+			if r.URL.Query().Get("node") != "r1" {
+				return nil, errors.New("no such node")
+			}
+			return []string{"open", "r1"}, nil
+		},
+	}, "TEST", "clab")))
+	t.Cleanup(srv.Close)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	if _, resp, err := websocket.DefaultDialer.Dial(url+"?node=r2", nil); err == nil || resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("an unknown node upgraded: %v", resp)
+	}
+	ws, _, err := websocket.DefaultDialer.Dial(url+"?node=r1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	if argv := <-ran; strings.Join(argv, " ") != "open r1" {
+		t.Fatalf("ran %q", argv)
+	}
 }
