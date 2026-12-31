@@ -16,7 +16,9 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 	"github.com/samber/lo"
+	clabconstants "github.com/srl-labs/containerlab/constants"
 	containerlab "github.com/srl-labs/containerlab/core"
+	clabruntime "github.com/srl-labs/containerlab/runtime"
 
 	"golang.org/x/crypto/ssh"
 
@@ -161,6 +163,10 @@ func (cyTopo *CytoTopology) GenerateClabTopoFromYaml(clabYamlTopoFile string) (s
 		return "nil", err
 	}
 
+	if err := setRunningMgmtAddresses(c); err != nil {
+		log.Warnf("<go_topoengine><W>GenerateClabTopoFromYaml: no management addresses from the running lab: %v", err)
+	}
+
 	// topoDataFPath := c.TopoPaths.TopoExportFile()
 	// return path.Join(t.labDir, topologyExportDatFileName)
 
@@ -183,6 +189,41 @@ func (cyTopo *CytoTopology) GenerateClabTopoFromYaml(clabYamlTopoFile string) (s
 	log.Infof("clab json topology succesfully generated, location of the file is %s", clabJsonTopoFilePath)
 
 	return clabJsonTopoFilePath, nil
+}
+
+// setRunningMgmtAddresses copies the management addresses of the lab's containers into the parsed nodes: the topology
+// file only knows an address its author pinned. A node without a container, or whose container has no address yet,
+// keeps what the file says. The containers are read through a second containerlab instance, so a container runtime
+// that does not answer costs the addresses and never the graph.
+func setRunningMgmtAddresses(c *containerlab.CLab) error {
+	const timeout = 5 * time.Second // the lab server gives a /reload-topo call 10 s
+	r, err := containerlab.NewContainerLab(
+		containerlab.WithTimeout(timeout),
+		containerlab.WithRuntime("", &clabruntime.RuntimeConfig{Timeout: timeout}),
+	)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	containers, err := r.ListContainers(ctx, containerlab.WithListLabName(c.Config.Name))
+	if err != nil {
+		return err
+	}
+	for _, ctr := range containers {
+		node, ok := c.Nodes[ctr.Labels[clabconstants.NodeName]]
+		if !ok {
+			continue
+		}
+		cfg, ips := node.Config(), ctr.NetworkSettings
+		if ips.IPv4addr != "" {
+			cfg.MgmtIPv4Address, cfg.MgmtIPv4PrefixLength = ips.IPv4addr, ips.IPv4pLen
+		}
+		if ips.IPv6addr != "" {
+			cfg.MgmtIPv6Address, cfg.MgmtIPv6PrefixLength = ips.IPv6addr, ips.IPv6pLen
+		}
+	}
+	return nil
 }
 
 func (cyTopo *CytoTopology) ClabTopoJsonRead(topoFile string) []byte {
