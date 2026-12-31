@@ -18,7 +18,7 @@ import (
 // Add a kind here when NetPilot adds one.
 var netpilotKinds = []string{
 	"arista_ceos", "aruba_aoscx", "cisco_iol", "cisco_n9kv", "cisco_xrd",
-	"dell_ftosv", "f5_bigip-ve", "fortinet_fortigate", "frr", "juniper_crpd", "juniper_vjunosrouter",
+	"dell_ftosv", "f5_bigip-ve", "fortinet_fortigate", "frr", "generic_vm", "juniper_crpd", "juniper_vjunosrouter",
 	"juniper_vjunosswitch", "linux", "mikrotik_chr", "nokia_srlinux",
 	"paloalto_panos", "sonic-vs", "vyosnetworks_vyos",
 }
@@ -53,7 +53,11 @@ func TestGenerateClabTopoFromYaml_EveryNetPilotKind(t *testing.T) {
 
 	var nodes, links strings.Builder
 	for i, kind := range netpilotKinds {
-		fmt.Fprintf(&nodes, "    n%d:\n      kind: %s\n      image: example/%s:1\n", i, kind, strings.ReplaceAll(kind, "_", "-"))
+		image := "example/" + strings.ReplaceAll(kind, "_", "-") + ":1"
+		if kind == "generic_vm" {
+			image = "vrnetlab/fortinet_fortimanager:7.6.9" // the one device NetPilot runs on this kind
+		}
+		fmt.Fprintf(&nodes, "    n%d:\n      kind: %s\n      image: %s\n", i, kind, image)
 		if i > 0 {
 			fmt.Fprintf(&links, "    - endpoints: [\"n%d:eth%d\", \"n%d:eth1\"]\n", 0, i, i)
 		}
@@ -121,7 +125,12 @@ func TestGenerateClabTopoFromYaml_EveryNetPilotKind(t *testing.T) {
 	}
 
 	// And the export must go through the Cytoscape model the viewer serves.
-	if _, err := cy.UnmarshalContainerLabTopoV2(raw, "clab", nil); err != nil {
+	model, err := cy.UnmarshalContainerLabTopoV2(raw, "clab", nil)
+	if err != nil {
 		t.Fatalf("UnmarshalContainerLabTopoV2: %v", err)
+	}
+	// The image survives the export: it alone tells a FortiManager from another generic_vm.
+	if got := strings.Count(string(model), `"topoViewerRole":"controller"`); got != 1 {
+		t.Errorf("%d nodes wear the manager icon, want the FortiManager alone", got)
 	}
 }

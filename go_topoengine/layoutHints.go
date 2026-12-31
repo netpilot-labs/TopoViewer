@@ -20,8 +20,22 @@ const (
 	classSwitch
 	classFirewall
 	classLoadBalancer
+	classManager
 	classEndpoint
 )
+
+// KindFortiManager is DeviceKind's name for a FortiManager, which has no
+// containerlab kind of its own.
+const KindFortiManager = "fortinet_fortimanager"
+
+// DeviceKind is the kind that picks a node's icon and login: its containerlab
+// kind, except that the shared `generic_vm` is told apart by its image.
+func DeviceKind(kind, image string) string {
+	if kind == "generic_vm" && strings.Contains(strings.ToLower(image), "fortimanager") {
+		return KindFortiManager
+	}
+	return kind
+}
 
 var classByKind = map[string]deviceClass{
 	"arista_ceos":           classSwitch,
@@ -43,6 +57,7 @@ var classByKind = map[string]deviceClass{
 	"cisco_ftdv":            classFirewall,
 	"checkpoint_cloudguard": classFirewall,
 	"f5_bigip-ve":           classLoadBalancer,
+	KindFortiManager:        classManager,
 	"linux":                 classEndpoint,
 	"host":                  classEndpoint,
 }
@@ -62,7 +77,7 @@ var tierWords = []struct {
 }
 
 func classOf(kind, nodeType, image string) deviceClass {
-	kind = strings.ToLower(kind)
+	kind = DeviceKind(strings.ToLower(kind), image)
 	if kind == "cisco_iol" && strings.EqualFold(nodeType, "l2") {
 		return classSwitch
 	}
@@ -127,7 +142,7 @@ func layoutHints(kind, nodeType, image, name string) (role string, tier int) {
 	}
 	tier = nameTier(name)
 	if tier < 0 {
-		// No role word: firewalls on top, routers and load balancers above switches.
+		// No role word: firewalls on top; routers, load balancers and managers above switches.
 		switch class {
 		case classFirewall:
 			tier = tierEdge
@@ -140,6 +155,8 @@ func layoutHints(kind, nodeType, image, name string) (role string, tier int) {
 	switch {
 	case class == classFirewall, class == classLoadBalancer:
 		role = "dcgw"
+	case class == classManager:
+		role = "controller"
 	case fabricRole(name) != "":
 		role = fabricRole(name)
 	case class == classSwitch && tier <= tierCore:

@@ -38,6 +38,8 @@ func TestConsoleArgvPicksTheKindsCommand(t *testing.T) {
 		node("clab-bgp-old", "linux", "frrouting/FRR:8", "172.20.20.5"),
 		node("clab-bgp-new", "frr", "quay.io/frrouting/frr", "172.20.20.6"),
 		node("clab-bgp-lb", "f5_bigip-ve", "vrnetlab/f5_bigip-ve", "172.20.20.8"),
+		node("clab-bgp-fmg", "generic_vm", "vrnetlab/fortinet_fortimanager:7.6.9", "172.20.20.9"),
+		node("clab-bgp-vm", "generic_vm", "vrnetlab/other_vm:1", "172.20.20.10"),
 		node("clab-bgp-x", "some_new_kind", "x", "172.20.20.7"),
 	)
 	for name, want := range map[string]string{
@@ -47,6 +49,8 @@ func TestConsoleArgvPicksTheKindsCommand(t *testing.T) {
 		"clab-bgp-old":  "172.20.20.5 vtysh  ",
 		"clab-bgp-new":  "172.20.20.6 frr admin admin",
 		"clab-bgp-lb":   "172.20.20.8 ssh admin Labl@b!234",
+		"clab-bgp-fmg":  "172.20.20.9 ssh admin Fortinet!1234",
+		"clab-bgp-vm":   "172.20.20.10 ssh admin ",
 		"clab-bgp-x":    "172.20.20.7 ssh admin ",
 	} {
 		argv, err := consoleArgv(topo, name)

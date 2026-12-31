@@ -22,7 +22,8 @@ const (
 
 type consoleLogin struct{ mode, user, password string }
 
-// consoleLogins holds the default credentials per containerlab kind (https://containerlab.dev/manual/kinds/).
+// consoleLogins holds the default credentials per topoengine.DeviceKind: the containerlab kind
+// (https://containerlab.dev/manual/kinds/), or the device a generic_vm image holds.
 var consoleLogins = map[string]consoleLogin{
 	"frr":                  {consoleFRR, "admin", "admin"},
 	"frrouting":            {consoleFRR, "admin", "admin"},
@@ -44,6 +45,8 @@ var consoleLogins = map[string]consoleLogin{
 	"juniper_vjunosrouter": {consoleSSH, "admin", "admin@123"},
 	"juniper_vjunosswitch": {consoleSSH, "admin", "admin@123"},
 	"sonic-vs":             {consoleSSH, "admin", "YourPaSsWoRd"}, // created by the NetPilot init script (containerlab-mcp#219)
+
+	topoengine.KindFortiManager: {consoleSSH, "admin", "Fortinet!1234"}, // the vrnetlab launcher sets it, as on FortiGate
 }
 
 // consoleScript runs with its arguments as data ($1 container, $2 address, $3 mode, $4 user, $5 password) and hands
@@ -92,7 +95,7 @@ func consoleArgv(topo *topoengine.CytoTopology, longname string) ([]string, erro
 		if longname == "" || node.Longname != longname {
 			continue
 		}
-		login, known := consoleLogins[node.Kind]
+		login, known := consoleLogins[topoengine.DeviceKind(node.Kind, node.Image)]
 		if !known {
 			login = consoleLogin{consoleSSH, "admin", ""}
 		}
