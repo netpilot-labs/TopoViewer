@@ -130,7 +130,21 @@ func TestGenerateClabTopoFromYaml_EveryNetPilotKind(t *testing.T) {
 		t.Fatalf("UnmarshalContainerLabTopoV2: %v", err)
 	}
 	// The image survives the export: it alone tells a FortiManager from another generic_vm.
-	if got := strings.Count(string(model), `"topoViewerRole":"controller"`); got != 1 {
-		t.Errorf("%d nodes wear the manager icon, want the FortiManager alone", got)
+	var elems []struct {
+		Data struct {
+			Role string `json:"topoViewerRole"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(model, &elems); err != nil {
+		t.Fatal(err)
+	}
+	managers := 0
+	for _, e := range elems {
+		if e.Data.Role == "controller" {
+			managers++
+		}
+	}
+	if managers != 1 {
+		t.Errorf("%d nodes wear the manager icon, want the FortiManager alone", managers)
 	}
 }
