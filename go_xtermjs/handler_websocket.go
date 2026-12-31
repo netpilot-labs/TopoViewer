@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,6 +78,18 @@ var ttyCommand = func(username string, argv ...string) *exec.Cmd {
 	return exec.Command("sudo", append([]string{"-u", username}, argv...)...)
 }
 
+// terminalEnv is the viewer's environment with one TERM, the type the page's xterm.js emulates. An inherited value
+// describes the viewer's own terminal, not the page: started through sudo with no TERM, it is "unknown" (#59).
+func terminalEnv(inherited []string) []string {
+	env := make([]string, 0, len(inherited)+1)
+	for _, kv := range inherited {
+		if !strings.HasPrefix(kv, "TERM=") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "TERM=xterm")
+}
+
 func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func(http.ResponseWriter, *http.Request) {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -134,10 +147,7 @@ func GetHandler(opts HandlerOpts, routerId string, clabHostUsername string) func
 
 		cmd := ttyCommand(nonRootUser, argv...)
 		clog.Debugf("starting new tty using command '%s'...", argv[0])
-		cmd.Env = os.Environ()
-		if os.Getenv("TERM") == "" {
-			cmd.Env = append(cmd.Env, "TERM=xterm")
-		}
+		cmd.Env = terminalEnv(os.Environ())
 		tty, err := pty.Start(cmd)
 		if err != nil {
 			message := fmt.Sprintf("failed to start tty: %s", err)

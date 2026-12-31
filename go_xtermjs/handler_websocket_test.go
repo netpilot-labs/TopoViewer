@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -141,5 +142,43 @@ func TestCommandForPicksOrRefuses(t *testing.T) {
 	defer ws.Close()
 	if argv := <-ran; strings.Join(argv, " ") != "open r1" {
 		t.Fatalf("ran %q", argv)
+	}
+}
+
+// The terminal page is xterm.js, so the tty is an xterm whatever the viewer inherited: started through sudo with no
+// TERM it inherits "unknown", and devices then fall back to dumb terminal settings (#59).
+func TestTerminalTypeIsAlwaysXterm(t *testing.T) {
+	for _, inherited := range []string{"unknown", "dumb", "", "unset"} {
+		t.Run("inherited "+inherited, func(t *testing.T) {
+			t.Setenv("TERM", inherited)
+			if inherited == "unset" {
+				os.Unsetenv("TERM") // t.Setenv restores it
+			}
+			var cmd *exec.Cmd
+			url, returned := serve(t, "")
+			ttyCommand = func(string, ...string) *exec.Cmd {
+				cmd = exec.Command("/bin/sh", "-c", "exit 0")
+				return cmd
+			}
+			ws, _, err := websocket.DefaultDialer.Dial(url, nil)
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer ws.Close()
+			select {
+			case <-returned:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the session did not end with its command")
+			}
+			var got []string
+			for _, kv := range cmd.Env {
+				if strings.HasPrefix(kv, "TERM=") {
+					got = append(got, kv)
+				}
+			}
+			if len(got) != 1 || got[0] != "TERM=xterm" {
+				t.Fatalf("terminal environment has %q, want exactly TERM=xterm", got)
+			}
+		})
 	}
 }
