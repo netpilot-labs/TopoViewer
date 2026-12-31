@@ -19,6 +19,7 @@ const (
 	classRouter deviceClass = iota
 	classSwitch
 	classFirewall
+	classLoadBalancer
 	classEndpoint
 )
 
@@ -41,6 +42,7 @@ var classByKind = map[string]deviceClass{
 	"cisco_asav":            classFirewall,
 	"cisco_ftdv":            classFirewall,
 	"checkpoint_cloudguard": classFirewall,
+	"f5_bigip-ve":           classLoadBalancer,
 	"linux":                 classEndpoint,
 	"host":                  classEndpoint,
 }
@@ -125,7 +127,7 @@ func layoutHints(kind, nodeType, image, name string) (role string, tier int) {
 	}
 	tier = nameTier(name)
 	if tier < 0 {
-		// No role word: firewalls on top, routers above switches.
+		// No role word: firewalls on top, routers and load balancers above switches.
 		switch class {
 		case classFirewall:
 			tier = tierEdge
@@ -136,7 +138,7 @@ func layoutHints(kind, nodeType, image, name string) (role string, tier int) {
 		}
 	}
 	switch {
-	case class == classFirewall:
+	case class == classFirewall, class == classLoadBalancer:
 		role = "dcgw"
 	case fabricRole(name) != "":
 		role = fabricRole(name)

@@ -28,5 +28,5 @@ per `golden-image`. Never swap back to upstream asadarafat/topoViewer: it lacks 
   perl -pi -e "s/dev.js\?ver=[0-9a-z]*/dev.js?ver=${VERSION}/g" html-template/clab/*.tmpl
   ```
 - A WebSocket that fails through a proxy or tunnel needs the hostname in `--allowed-hostnames` (check in `go_xtermjs/utils.go`).
-- Terminal auto-login is one `nodeKind` branch per device kind in `html-static/js/cloudshell/terminal.js`; a new kind
+- Terminal auto-login is one `consoleLogins` branch per device kind in `go_cloudshellwrapper/console.go`; a new kind
   adds its branch there (credentials per containerlab's kind docs, https://containerlab.dev/manual/kinds/).

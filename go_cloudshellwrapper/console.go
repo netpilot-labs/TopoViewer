@@ -38,6 +38,7 @@ var consoleLogins = map[string]consoleLogin{
 	"cisco_n9kv":           {consoleSSH, "admin", "admin"},
 	"aruba_aoscx":          {consoleSSH, "admin", "admin"},
 	"dell_ftosv":           {consoleSSH, "admin", "admin"},
+	"f5_bigip-ve":          {consoleSSH, "admin", "Labl@b!234"}, // the vrnetlab launcher replaces the kind's default; admin's shell is tmsh
 	"mikrotik_chr":         {consoleSSH, "admin", "admin"},
 	"mikrotik_ros":         {consoleSSH, "admin", "admin"}, // labs deployed before mikrotik_chr (containerlab-mcp#374)
 	"juniper_vjunosrouter": {consoleSSH, "admin", "admin@123"},

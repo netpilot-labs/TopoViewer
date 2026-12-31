@@ -37,6 +37,7 @@ func TestConsoleArgvPicksTheKindsCommand(t *testing.T) {
 		node("clab-bgp-h1", "linux", "network-multitool", "172.20.20.4"),
 		node("clab-bgp-old", "linux", "frrouting/FRR:8", "172.20.20.5"),
 		node("clab-bgp-new", "frr", "quay.io/frrouting/frr", "172.20.20.6"),
+		node("clab-bgp-lb", "f5_bigip-ve", "vrnetlab/f5_bigip-ve", "172.20.20.8"),
 		node("clab-bgp-x", "some_new_kind", "x", "172.20.20.7"),
 	)
 	for name, want := range map[string]string{
@@ -45,6 +46,7 @@ func TestConsoleArgvPicksTheKindsCommand(t *testing.T) {
 		"clab-bgp-h1":   "172.20.20.4 bash  ",
 		"clab-bgp-old":  "172.20.20.5 vtysh  ",
 		"clab-bgp-new":  "172.20.20.6 frr admin admin",
+		"clab-bgp-lb":   "172.20.20.8 ssh admin Labl@b!234",
 		"clab-bgp-x":    "172.20.20.7 ssh admin ",
 	} {
 		argv, err := consoleArgv(topo, name)
