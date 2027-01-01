@@ -11,7 +11,7 @@ var globalSelectedEdge
 var linkEndpointVisibility = true;
 var nodeContainerStatusVisibility = false;
 
-var globalShellUrl = "/js/cloudshell/index.html?v=20261221a"
+var globalShellUrl = "/js/cloudshell/index.html?v=20270101a"
 
 // Console pages opened as popups (window.open on globalShellUrl below) post
 // console-activity messages to this page — their opener. Relay them to our
@@ -1790,6 +1790,13 @@ document.addEventListener("DOMContentLoaded", async function () {
         }
     }
 
+    // Exact match: a partial one takes r10's container for r1's, and every
+    // container of lab "fmg-lab" for node fmg's. Groups have an empty
+    // longname, status markers no extraData.
+    function isContainerOfNode(containerNodeName, node) {
+        return node.data("extraData")?.longname === containerNodeName;
+    }
+
     function setNodeContainerStatus(containerNodeName, containerNodeStatus) {
         cy.nodes().forEach(function (node) {
             var nodeId = node.data("id");
@@ -1821,9 +1828,9 @@ document.addEventListener("DOMContentLoaded", async function () {
 
             // Check if the nodeContainerStatusVisibility is true
             if (nodeContainerStatusVisibility) {
-                // Check if the containerNodeName includes nodeId and containerNodeStatus includes 'healthy'
+                // The container's own node, and containerNodeStatus includes 'healthy'
                 if (
-                    containerNodeName.includes(nodeId) &&
+                    isContainerOfNode(containerNodeName, node) &&
                     (containerNodeStatus.includes("Up") ||
                         containerNodeStatus.includes("healthy"))
                 ) {
@@ -1833,13 +1840,13 @@ document.addEventListener("DOMContentLoaded", async function () {
                         "nodeContainerStatusVisibility: " + nodeContainerStatusVisibility,
                     );
                 } else if (
-                    containerNodeName.includes(nodeId) &&
+                    isContainerOfNode(containerNodeName, node) &&
                     containerNodeStatus.includes("(health: starting)")
                 ) {
                     statusGreenNode.hide();
                     statusOrangeNode.show();
                 } else if (
-                    containerNodeName.includes(nodeId) &&
+                    isContainerOfNode(containerNodeName, node) &&
                     containerNodeStatus.includes("Exited")
                 ) {
                     statusGreenNode.hide();
@@ -1857,8 +1864,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
     function setNodeDataWithContainerAttribute(containerNodeName, status, state, IPAddress, GlobalIPv6Address) {
         cy.nodes().forEach(function (node) {
-            var nodeId = node.data("id");
-            if (containerNodeName.includes(nodeId)) {
+            if (isContainerOfNode(containerNodeName, node)) {
                 var containerDockerExtraAttributeData = {
                     state: state,
                     status: status,

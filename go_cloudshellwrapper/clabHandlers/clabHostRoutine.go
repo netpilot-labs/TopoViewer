@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"path"
@@ -186,6 +187,17 @@ func GetDockerNodeStatusViaUnixSocket(clabNodeName string, clabHost string) ([]b
 	return nil, fmt.Errorf("docker node with name %s not found", clabNodeName)
 }
 
+// containerIDByName returns the ID of the container called name, or "". Exact:
+// a partial match takes clab-lab-r10 for clab-lab-r1.
+func containerIDByName(containers []container.Summary, name string) string {
+	for _, c := range containers {
+		if slices.Contains(c.Names, "/"+name) {
+			return c.ID
+		}
+	}
+	return ""
+}
+
 // GetDockerConnectedInterfacesViaUnixSocket lists network interfaces in the source container connected to the target container
 func GetDockerConnectedInterfacesViaUnixSocket(sourceContainer, targetContainer string) ([]byte, error) {
 	// Step 1: Create a Docker client connected to the Unix socket
@@ -204,17 +216,8 @@ func GetDockerConnectedInterfacesViaUnixSocket(sourceContainer, targetContainer 
 		return nil, fmt.Errorf("error listing containers: %v", err)
 	}
 
-	var sourceContainerID, targetContainerID string
-	for _, container := range containers {
-		for _, name := range container.Names {
-			if strings.Contains(name, sourceContainer) {
-				sourceContainerID = container.ID
-			}
-			if strings.Contains(name, targetContainer) {
-				targetContainerID = container.ID
-			}
-		}
-	}
+	sourceContainerID := containerIDByName(containers, sourceContainer)
+	targetContainerID := containerIDByName(containers, targetContainer)
 
 	if sourceContainerID == "" {
 		return nil, fmt.Errorf("source container %s not found", sourceContainer)
